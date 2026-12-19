@@ -1,0 +1,26 @@
+name: verify
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        version: ['22', '24', '26']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ matrix.version }}
+      - run: node -e "if (require('./package.json').private !== true) process.exit(1)"
+      - run: npm test
+      - run: npm exec --yes --ignore-scripts --package=typescript@5.9.3 -- tsc --noEmit --strict --module nodenext checks/types.ts
+      - run: |
+          npm pack --ignore-scripts
+          npm install --prefix "$RUNNER_TEMP/consumer" --ignore-scripts ./*.tgz
+          cd "$RUNNER_TEMP/consumer"
+          node --input-type=module -e "import { MaxQClient } from '@maxqdb/js'"
