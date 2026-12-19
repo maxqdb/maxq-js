@@ -1,4 +1,4 @@
-<h1><img src="./wordmark.svg" width="94" alt="MaxQ" align="middle"> <samp>/ javascript</samp></h1>
+<h1><img src="./wordmark.svg" width="236" height="36" alt="MaxQ javascript"></h1>
 
 Find a failed agent run, replay its tokens, and fork it at the step you want to change.
 
