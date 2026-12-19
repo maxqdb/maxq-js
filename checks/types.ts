@@ -1,4 +1,4 @@
-import { MaxQClient, MaxQError, newRunId, type Tokenizer } from '@maxqdb/js';
+import { MaxQ, MaxQClient, utf8Tokenizer, MaxQError, newRunId, type Tokenizer } from '@maxqdb/js';
 
 async function trajectory(db: MaxQClient, tokenizer: Tokenizer) {
   const run = await db.createRun({ model_id: 'example', tokenizer, run_id: newRunId() });
@@ -18,4 +18,23 @@ async function trajectory(db: MaxQClient, tokenizer: Tokenizer) {
 function failure(error: unknown) {
   if (error instanceof MaxQError) return error.runId;
   throw error;
+}
+
+async function workflow() {
+  const corpus = new MaxQ().corpus('training');
+  const created = await corpus.create({ model: 'example', tokenizer: utf8Tokenizer,
+    steps: [{ role: 'user', tokens: [65] }], status: 'failed' });
+  const [hit] = await corpus.search({ model: created.model, status: 'failed' });
+  const run = await corpus.run(hit.id);
+  const tokens: number[] = await run.replay({ end: run.steps[0].tokens.length });
+  const fork = await run.fork({ step: 0 });
+  const updated = await fork.append([{ role: 'assistant', tokens }], { status: 'succeeded', reward: 1 });
+  const bytes: Uint8Array = await updated.export();
+  // @ts-expect-error A search hit has no step payload.
+  hit.steps;
+  // @ts-expect-error Choose one fork position.
+  await run.fork({ step: 0, token: 1 });
+  // @ts-expect-error Status names are checked.
+  await corpus.search({ status: 'unknown' });
+  return bytes;
 }

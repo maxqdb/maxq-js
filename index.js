@@ -8,6 +8,17 @@ export const utf8Tokenizer = Object.freeze({
   tokenizer_hash: fingerprint,
 });
 
+function recovery(status, write, transient) {
+  if (status === 401) return 'Check MAXQ_API_KEY and its expiration.';
+  if (status === 403) return 'Check the key scope and permissions for this corpus.';
+  if (status === 404) return 'Check the corpus and run ID.';
+  if (status === 409) return 'Read the latest revision before changing this run.';
+  if (status === 400 || status === 422) return 'Check the request fields and tokenizer.';
+  if (write) return 'Check runId with corpus.run() before retrying the original write.';
+  if (transient) return 'Wait briefly before retrying.';
+  return 'Check the API origin and response format.';
+}
+
 export class MaxQError extends Error {
   constructor(code, message, status, runId) {
     super(message);
@@ -15,6 +26,10 @@ export class MaxQError extends Error {
     this.code = code;
     this.status = status;
     this.runId = runId;
+    const transient = status === undefined ? code === 'timeout' || code === 'network'
+      : [408, 429, 500, 502, 503, 504].includes(status) || (status < 300 && code === 'timeout');
+    this.retryable = runId === undefined && transient;
+    this.hint = recovery(status, runId !== undefined, transient);
   }
 }
 
@@ -86,12 +101,12 @@ export class MaxQClient {
 
   constructor({ baseURL = process.env.MAXQ_URL, apiKey = process.env.MAXQ_API_KEY,
     corpus = process.env.MAXQ_NAMESPACE, timeoutMs = 30000 } = {}) {
-    if (!URL.canParse(baseURL)) throw new TypeError('Expected a MaxQ API origin.');
+    if (!URL.canParse(baseURL)) throw new TypeError('Set MAXQ_URL to the MaxQ API origin.');
     const url = new URL(baseURL);
     const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
     if (url.href !== url.origin + '/' || !(url.protocol === 'https:' || (local && url.protocol === 'http:')))
       throw new TypeError('Use an HTTPS origin or local HTTP origin.');
-    if (typeof apiKey !== 'string' || !/^[!-~]+$/.test(apiKey)) throw new TypeError('Expected an API key.');
+    if (typeof apiKey !== 'string' || !/^[!-~]+$/.test(apiKey)) throw new TypeError('Set MAXQ_API_KEY to a scoped API key.');
     if (typeof corpus !== 'string' || corpus.length > 128 || !/^[\w.-]+(?:\/[\w.-]+)*$/.test(corpus) ||
         corpus.includes('..') || corpus.split('/').includes('.')) throw new TypeError('Invalid corpus.');
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647)
@@ -192,5 +207,126 @@ export class MaxQClient {
     const body = { query: { prefix: this.#corpus }, run_ids: runIds.map(id),
       grpo_advantages: true, grpo_eps: 1e-8, detect_shared_prefixes: true };
     return this.#request('/training', { body, binary: true });
+  }
+}
+
+const statuses = ['Running', 'Succeeded', 'Failed', 'Cancelled'];
+const roles = ['System', 'Developer', 'User', 'Assistant', 'Thinking', 'ToolCall', 'ToolResult', 'Environment'];
+
+function canonical(value, choices) {
+  if (value === undefined) return;
+  const match = choices.find(name => name === value || name.toLowerCase() === value);
+  if (!match) throw new TypeError('Expected one of ' + choices.join(', ') + '.');
+  return match;
+}
+
+function roleName(role) {
+  return role && typeof role === 'object' ? role : canonical(role, roles);
+}
+
+function inputs(steps = []) {
+  return steps.map(step => ({ ...step, role: roleName(step.role) }));
+}
+
+function changes({ status, reward, embedding }) {
+  return { status: canonical(status, statuses), total_reward: reward, embedding };
+}
+
+class Run {
+  #client;
+  #receipt;
+
+  constructor(client, receipt, record) {
+    this.#client = client;
+    this.#receipt = receipt;
+    this.id = receipt.run_id;
+    this.model = receipt.model_id;
+    this.status = receipt.status.toLowerCase();
+    this.reward = receipt.total_reward;
+    this.parentId = receipt.parent_run_id;
+    this.revision = receipt.revision;
+    this.stepCount = receipt.step_count;
+    this.tags = receipt.tags;
+    this.score = receipt.score;
+    if (record) {
+      this.steps = record.steps;
+      this.embedding = record.embedding;
+      this.atif = record.atif;
+    }
+    Object.freeze(this);
+  }
+
+  replay(range) {
+    return this.#client.replay(this.id, range);
+  }
+
+  async fork({ step, token, id, tags, model, steps, ...extra } = {}) {
+    if (Object.keys(extra).length) throw new TypeError('Use step or token for the fork boundary.');
+    if (step !== undefined && (!Number.isSafeInteger(step) || step < 0))
+      throw new TypeError('Expected a zero-based step index.');
+    if (token !== undefined && (!Number.isSafeInteger(token) || token < 1))
+      throw new TypeError('Expected a positive token count.');
+    const receipt = await this.#client.forkRun(this.id, {
+      at_step: step, at_token: token, run_id: id, tags, model_id: model, steps: inputs(steps),
+    });
+    return new Run(this.#client, receipt);
+  }
+
+  async append(steps, options = {}) {
+    const receipt = await this.#client.appendSteps(this.#receipt, inputs(steps), changes(options));
+    return new Run(this.#client, receipt);
+  }
+
+  export() {
+    return this.#client.exportTrainingBatch([this.id]);
+  }
+}
+
+class Corpus {
+  #client;
+
+  constructor(client) {
+    this.#client = client;
+  }
+
+  async search({ status, role, model, parentId, tool, minReward, maxReward, sinceNs, untilNs,
+    tokens, vector, prefixTokens, tokenizerHash, ...options } = {}) {
+    const matches = await this.#client.search({
+      ...options, status: canonical(status, statuses), role: roleName(role), model_id: model,
+      parent_run_id: parentId, tool_name: tool, min_reward: minReward, max_reward: maxReward,
+      since_ns: sinceNs, until_ns: untilNs, query_tokens: tokens, query_vector: vector,
+      prefix_tokens: prefixTokens, tokenizer_hash: tokenizerHash,
+    });
+    return matches.map(hit => new Run(this.#client, hit));
+  }
+
+  async run(runId) {
+    const record = await this.#client.getRun(runId);
+    return new Run(this.#client, record.run, record);
+  }
+
+  async create({ id, model, tokenizer, tags, dataset, steps, ...options }) {
+    const receipt = await this.#client.createRun({
+      run_id: id, model_id: model, tokenizer, tags, dataset, steps: inputs(steps), ...changes(options),
+    });
+    return new Run(this.#client, receipt);
+  }
+
+  export(runIds) {
+    return this.#client.exportTrainingBatch(runIds);
+  }
+}
+
+export class MaxQ {
+  #options;
+
+  constructor({ baseURL = process.env.MAXQ_URL ?? 'https://api.maxquery.dev',
+    apiKey = process.env.MAXQ_API_KEY, timeoutMs } = {}) {
+    this.#options = { baseURL, apiKey, timeoutMs };
+  }
+
+  corpus(name) {
+    if (typeof name !== 'string') throw new TypeError('Specify a corpus name.');
+    return new Corpus(new MaxQClient({ ...this.#options, corpus: name }));
   }
 }

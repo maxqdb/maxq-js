@@ -20,7 +20,10 @@ jobs:
       - run: npm test
       - run: npm exec --yes --ignore-scripts --package=typescript@5.9.3 -- tsc --noEmit --strict --module nodenext checks/types.ts
       - run: |
-          npm pack --ignore-scripts
+          npm pack --ignore-scripts --json > "$RUNNER_TEMP/pack.json"
+          jq -e '.[0].size <= 12288 and .[0].unpackedSize <= 49152' "$RUNNER_TEMP/pack.json"
+          jq -e '[(.dependencies, .optionalDependencies, .peerDependencies) | keys?] | flatten | length == 0' package.json
           npm install --prefix "$RUNNER_TEMP/consumer" --ignore-scripts ./*.tgz
+          node checks/readme.mjs "$RUNNER_TEMP/consumer"
           cd "$RUNNER_TEMP/consumer"
           node --input-type=module -e "import { MaxQClient } from '@maxqdb/js'"

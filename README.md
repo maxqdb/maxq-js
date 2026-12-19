@@ -1,24 +1,23 @@
-# MaxQ for JavaScript
+<h1><img src="./wordmark.svg" width="94" alt="MaxQ" align="middle"> <samp>/ javascript</samp></h1>
 
-Record agent trajectories, replay the exact tokens, and fork a run at any step.
+Find a failed agent run, replay its tokens, and fork it at the step you want to change.
 
-Node.js 22+ · ESM · TypeScript declarations · zero dependencies
+Node.js 22+ · TypeScript declarations · Zero dependencies · [API](#reference)
 
-## Install
+## install
 
-From your app directory, install from a sibling checkout of `maxq-js`.
+Install from a sibling checkout of `maxq-js`.
 
 ```sh
 npm install --ignore-scripts ../maxq-js
 ```
 
-## Find failed runs
+## find a failed run
 
-Create a read key in [Keys](https://app.maxquery.dev/keys). Replace `my-corpus` with its corpus. In Bash or Zsh, paste the key when the terminal waits for input, then press Enter.
+Create a [read key](https://app.maxquery.dev/keys) for your corpus. Replace `training` with its name. The last line reads the key silently in Bash and Zsh.
 
 ```sh
-export MAXQ_URL=https://api.maxquery.dev
-export MAXQ_NAMESPACE=my-corpus
+export MAXQ_NAMESPACE=training
 export MAXQ_API_KEY
 read -rs MAXQ_API_KEY
 ```
@@ -26,57 +25,68 @@ read -rs MAXQ_API_KEY
 Save as `runs.mjs` and run `node runs.mjs`.
 
 ```js
-import { MaxQClient } from '@maxqdb/js';
+import { MaxQ } from '@maxqdb/js';
 
-const db = new MaxQClient();
-const runs = await db.search({ status: 'Failed', limit: 5 });
-console.log(runs.map(run => run.run_id));
+const corpus = new MaxQ().corpus(process.env.MAXQ_NAMESPACE);
+const hits = await corpus.search({ status: 'failed', limit: 5 });
+console.log(hits.map(hit => hit.id));
+
+if (hits.length) {
+  const run = await corpus.run(hits[0].id);
+  console.log(run.steps.map(step => step.role));
+}
 ```
 
-`[]` means the query succeeded and no runs matched.
+You’ll see up to five run IDs and the roles in the first run. `[]` means no runs matched.
 
-## Record, replay and fork
+## record, replay and fork
 
-Run this separately with a write key scoped to a scratch corpus. The fork keeps the user prompt so you can try a different answer.
+Switch to a scratch corpus with read, write, fork and export access. This standalone example records two steps, forks after the user prompt, then exports the original run to `<run-id>.mqtr`.
 
 ```js
-import { MaxQClient, utf8Tokenizer } from '@maxqdb/js';
+import { MaxQ, utf8Tokenizer } from '@maxqdb/js';
 import { writeFile } from 'node:fs/promises';
 
-const db = new MaxQClient();
-const run = await db.createRun({
-  model_id: 'example',
+const corpus = new MaxQ().corpus(process.env.MAXQ_NAMESPACE);
+const run = await corpus.create({
+  model: 'example',
   tokenizer: utf8Tokenizer,
   steps: [
-    { role: 'User', tokens: [...Buffer.from('2 + 2 = ')] },
-    { role: 'Assistant', tokens: [...Buffer.from('4')] },
+    { role: 'user', tokens: [...Buffer.from('2 + 2 = ')] },
+    { role: 'assistant', tokens: [...Buffer.from('4')] },
   ],
-  status: 'Succeeded',
-  total_reward: 1,
+  status: 'succeeded',
+  reward: 1,
 });
 
-const tokens = await db.replay(run.run_id);
+const tokens = await run.replay();
 console.log(Buffer.from(tokens).toString()); // 2 + 2 = 4
 
-const fork = await db.forkRun(run.run_id, { at_step: 0 });
-console.log(fork.run_id);
+const fork = await run.fork({ step: 0 });
+console.log(fork.id);
 
-const batch = await db.exportTrainingBatch([run.run_id]);
-await writeFile(`${run.run_id}.mqtr`, batch, { flag: 'wx' });
+await writeFile(`${run.id}.mqtr`, await run.export(), { flag: 'wx' });
 ```
 
-The example uses one token per UTF-8 byte. For training, record the model’s original token IDs and matching tokenizer fingerprint.
+The example uses UTF-8 bytes. For training, keep the model’s original token IDs and matching tokenizer.
 
-## Reference
+## reference
+
+The default API origin is `https://api.maxquery.dev`. Set `MAXQ_URL` to override it.
 
 | Task | API |
 | --- | --- |
-| Inspect a run | `db.getRun(id)` returns metadata and steps |
-| Append steps | `db.appendSteps(run, steps)` returns the revision for the next append |
-| Replay a range | `db.replay(id, { start, end })` excludes `end` |
-| Branch | `at_step` includes the zero-based step. `at_token` takes a prefix length |
-| Search | Use `query_tokens` for an exact sequence or `query_vector` for similarity |
+| Search | `corpus.search({ tokens })` for an exact sequence or `corpus.search({ vector })` for similarity |
+| Inspect | `corpus.run(id)` loads the full record including steps |
+| Append | `run.append(steps)` returns a new handle with the latest revision |
+| Replay | `run.replay({ start, end })` excludes `end` |
+| Fork | `run.fork({ step })` includes the zero-based step. Use `{ token }` for a prefix length |
+| Export | `corpus.export([id, ...])` returns a verified MQTR batch for runs with a common tokenizer |
 
-Keep run IDs and nanosecond timestamps as strings. Requests time out after 30 seconds by default. After a write timeout, check `MaxQError.runId` with `getRun` before retrying.
+Keep run IDs and nanosecond timestamps as strings. For direct access to API fields and revisions, use `MaxQClient`.
+
+## errors
+
+Requests time out after 30 seconds by default. The SDK never retries automatically. Check `MaxQError.hint` for recovery steps. Only transient read failures can set `retryable` to true. After a write timeout, inspect `corpus.run(error.runId)` before retrying the original write.
 
 [Type definitions](./index.d.ts) · [Examples and tests](./test/client.test.js)
