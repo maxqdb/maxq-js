@@ -1,20 +1,15 @@
-<h1><img src="./wordmark.svg" width="236" height="36" alt="MaxQ javascript"></h1>
+<img src="./wordmark.svg" width="84" alt="MaxQ">
 
-Find a failed agent run, replay its tokens, and fork it at the step you want to change.
-
-Node.js 22+ · TypeScript declarations · Zero dependencies · [API](#reference)
-
-## install
-
-Install from a sibling checkout of `maxq-js`.
+JavaScript SDK for agent trajectories. Node.js 22+, typed and dependency-free.
 
 ```sh
+# From an app beside the maxq-js checkout
 npm install --ignore-scripts ../maxq-js
 ```
 
-## find a failed run
+### find a failed run
 
-Create a [read key](https://app.maxquery.dev/keys) for your corpus. Replace `training` with its name. The last line reads the key silently in Bash and Zsh.
+Create a [read key](https://app.maxquery.dev/keys) for your corpus. Replace `training` with its name and paste the key at the hidden prompt.
 
 ```sh
 export MAXQ_NAMESPACE=training
@@ -37,11 +32,11 @@ if (hits.length) {
 }
 ```
 
-You’ll see up to five run IDs and the roles in the first run. `[]` means no runs matched.
+`[]` means no runs matched.
 
-## record, replay and fork
+### record, replay and fork
 
-Switch to a scratch corpus with read, write, fork and export access. This standalone example records two steps, forks after the user prompt, then exports the original run to `<run-id>.mqtr`.
+Use a scratch corpus with read, write, fork and export access. This forks after the prompt and saves the original run as `<run-id>.mqtr`.
 
 ```js
 import { MaxQ, utf8Tokenizer } from '@maxqdb/js';
@@ -70,9 +65,7 @@ await writeFile(`${run.id}.mqtr`, await run.export(), { flag: 'wx' });
 
 The example uses UTF-8 bytes. For training, keep the model’s original token IDs and matching tokenizer.
 
-## reference
-
-The default API origin is `https://api.maxquery.dev`. Set `MAXQ_URL` to override it.
+### reference
 
 | Task | API |
 | --- | --- |
@@ -85,7 +78,9 @@ The default API origin is `https://api.maxquery.dev`. Set `MAXQ_URL` to override
 
 Keep run IDs and nanosecond timestamps as strings. For direct access to API fields and revisions, use `MaxQClient`.
 
-## errors
+Set `MAXQ_URL` to override `https://api.maxquery.dev`.
+
+### errors
 
 Requests time out after 30 seconds by default. The SDK never retries automatically. Check `MaxQError.hint` for recovery steps. Only transient read failures can set `retryable` to true. After a write timeout, inspect `corpus.run(error.runId)` before retrying the original write.
 
