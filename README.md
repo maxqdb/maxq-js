@@ -1,13 +1,13 @@
-<img src="./wordmark.svg" width="84" alt="MaxQ">
+# MaxQ TypeScript API library
 
-JavaScript SDK for agent trajectories. Node.js 22+, typed and dependency-free.
+JavaScript and TypeScript SDK for agent trajectories. Node.js 22+, typed, and dependency-free.
 
 ```sh
 # From an app beside the maxq-js checkout
 npm install --ignore-scripts ../maxq-js
 ```
 
-### find a failed run
+## Find a failed run
 
 Create a [read key](https://app.maxquery.dev/keys) for your corpus. Replace `training` with its name and paste the key at the hidden prompt.
 
@@ -34,9 +34,9 @@ if (hits.length) {
 
 `[]` means no runs matched.
 
-### record, replay and fork
+## Record, replay, and fork
 
-Use a scratch corpus with read, write, fork and export access. This forks after the prompt and saves the original run as `<run-id>.mqtr`.
+Use a scratch corpus with read, write, fork, and export access. This forks after the prompt and saves the original run as `<run-id>.mqtr`.
 
 ```js
 import { MaxQ, utf8Tokenizer } from '@maxqdb/js';
@@ -63,9 +63,9 @@ console.log(fork.id);
 await writeFile(`${run.id}.mqtr`, await run.export(), { flag: 'wx' });
 ```
 
-The example uses UTF-8 bytes. For training, keep the model’s original token IDs and matching tokenizer.
+The example uses UTF-8 bytes. For training, keep the model's original token IDs and matching tokenizer.
 
-### reference
+## Reference
 
 | Task | API |
 | --- | --- |
@@ -80,8 +80,12 @@ Keep run IDs and nanosecond timestamps as strings. For direct access to API fiel
 
 Set `MAXQ_URL` to override `https://api.maxquery.dev`.
 
-### errors
+## Errors
 
 Requests time out after 30 seconds by default. The SDK never retries automatically. Check `MaxQError.hint` for recovery steps. Only transient read failures can set `retryable` to true. After a write timeout, inspect `corpus.run(error.runId)` before retrying the original write.
 
-[Type definitions](./index.d.ts) · [Examples and tests](./test/client.test.js)
+## License
+
+MIT. See [LICENSE](./LICENSE).
+
+[Type definitions](./index.d.ts) · [Examples and tests](./test/client.test.js) · [Security](./SECURITY.md) · [Contributing](./CONTRIBUTING.md)
