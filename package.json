@@ -3,12 +3,34 @@
   "version": "0.1.0",
   "description": "MaxQ client for agent trajectories in Node.js",
   "private": true,
-  "license": "UNLICENSED",
-  "repository": { "type": "git", "url": "git+https://github.com/maxqdb/maxq-js.git" },
+  "license": "MIT",
+  "homepage": "https://maxquery.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/maxqdb/maxq-js.git"
+  },
+  "bugs": {
+    "url": "https://github.com/maxqdb/maxq-js/issues"
+  },
   "type": "module",
-  "engines": { "node": ">=22" },
-  "exports": { ".": { "types": "./index.d.ts", "import": "./index.js" } },
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    }
+  },
   "types": "./index.d.ts",
-  "files": ["index.js", "index.d.ts", "wordmark.svg"],
-  "scripts": { "test": "node --test" }
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "LICENSE",
+    "README.md",
+    "wordmark.svg"
+  ],
+  "scripts": {
+    "test": "node --test"
+  }
 }

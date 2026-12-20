@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: ${{ matrix.version }}
-      - run: node -e "if (require('./package.json').private !== true) process.exit(1)"
+      - run: node -e "const pkg = require('./package.json'); if (pkg.private !== true || pkg.license !== 'MIT') process.exit(1)"
       - run: npm test
       - run: npm exec --yes --ignore-scripts --package=typescript@5.9.3 -- tsc --noEmit --strict --module nodenext checks/types.ts
       - run: |
